@@ -6,6 +6,7 @@ export default function GroupSetup({
   expenses,
   themeId,
   groupTitle,
+  isBusy,
   onChangeTheme,
   onChangeTitle,
   onAddPerson,
@@ -18,7 +19,7 @@ export default function GroupSetup({
     expenses,
   });
 
-  // Automatically clear stale removal/validation errors whenever people or expenses change.
+  // Automatically clear stale errors whenever people or expenses change.
   const error =
     errorState.people === people && errorState.expenses === expenses
       ? errorState.message
@@ -26,9 +27,9 @@ export default function GroupSetup({
   const setError = (message) =>
     setErrorState({ message, people, expenses });
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    const result = onAddPerson(nameInput);
+    const result = await onAddPerson(nameInput);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -37,8 +38,8 @@ export default function GroupSetup({
     setError('');
   };
 
-  const handleRemove = (person) => {
-    const result = onRemovePerson(person);
+  const handleRemove = async (person) => {
+    const result = await onRemovePerson(person);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -87,31 +88,44 @@ export default function GroupSetup({
         />
       </div>
 
-      <div className="members-list" aria-label="Group members">
-        {people.map((person) => (
-          <span key={person} className="member-chip">
-            <span className="member-avatar" aria-hidden="true">
-              {person.charAt(0).toUpperCase()}
+      {people.length === 0 ? (
+        <p className="card-hint">
+          No people added yet. Add friends (and yourself, e.g. Me) below.
+        </p>
+      ) : (
+        <div className="members-list" aria-label="Group members">
+          {people.map((person) => (
+            <span key={person._id} className="member-chip">
+              <span className="member-avatar" aria-hidden="true">
+                {person.name.charAt(0).toUpperCase()}
+              </span>
+              <span className="member-name">{person.name}</span>
+              <button
+                type="button"
+                className="member-remove"
+                disabled={isBusy}
+                onClick={() => handleRemove(person)}
+                aria-label={`Remove ${person.name}`}
+                title={`Remove ${person.name} (also deletes their expenses)`}
+              >
+                ×
+              </button>
             </span>
-            <span className="member-name">{person}</span>
-            <button
-              type="button"
-              className="member-remove"
-              onClick={() => handleRemove(person)}
-              aria-label={`Remove ${person}`}
-              title={`Remove ${person}`}
-            >
-              ×
-            </button>
-          </span>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
+
+      {people.length === 1 && (
+        <p className="card-hint">
+          Add at least {MIN_PEOPLE} people to split expenses equally.
+        </p>
+      )}
 
       <form className="inline-add-form" onSubmit={handleSubmit} noValidate>
         <input
           type="text"
           value={nameInput}
-          disabled={isAtMax}
+          disabled={isAtMax || isBusy}
           placeholder={
             isAtMax
               ? `Maximum ${MAX_PEOPLE} people reached`
@@ -123,8 +137,12 @@ export default function GroupSetup({
             if (error) setError('');
           }}
         />
-        <button type="submit" className="btn btn-secondary" disabled={isAtMax}>
-          Add
+        <button
+          type="submit"
+          className="btn btn-secondary"
+          disabled={isAtMax || isBusy}
+        >
+          {isBusy ? '...' : 'Add'}
         </button>
       </form>
 

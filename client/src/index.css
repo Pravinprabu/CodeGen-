@@ -337,6 +337,10 @@ select {
   gap: 12px;
 }
 
+.form-row-three {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -358,6 +362,7 @@ select {
 
 input[type='text'],
 input[type='number'],
+input[type='date'],
 select {
   width: 100%;
   min-height: 44px;
@@ -653,6 +658,106 @@ input:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.card-editing {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14), var(--shadow);
+}
+
+.card-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.server-error-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: var(--negative-text);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.loading-card {
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.loading-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--border);
+  border-top-color: var(--primary);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.expense-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.expense-date {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--neutral-bg);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.expense-item.is-editing {
+  border-color: var(--primary);
+  background: #f0fdfa;
+}
+
+.expense-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-edit {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #99f6e4;
+  background: #f0fdfa;
+  color: #115e59;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-edit:hover:not(:disabled) {
+  background: #ccfbf1;
+}
+
+.btn-edit:disabled,
+.btn-delete:disabled,
+.member-remove:disabled,
+.btn-primary:disabled,
+.btn-ghost:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* Mobile Responsive */
 @media (max-width: 820px) {
   .workspace-grid {
@@ -664,10 +769,21 @@ input:disabled {
   }
 }
 
+@media (max-width: 620px) {
+  .form-row-three {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 540px) {
   .totals-grid,
   .form-row {
     grid-template-columns: 1fr;
+  }
+
+  .server-error-banner {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .card {
