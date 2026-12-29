@@ -2,6 +2,12 @@ import mongoose from 'mongoose';
 
 const expenseSchema = new mongoose.Schema(
   {
+    group: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Group',
+      required: [true, 'Group is required.'],
+      index: true,
+    },
     description: {
       type: String,
       required: [true, 'Description is required.'],
@@ -18,7 +24,7 @@ const expenseSchema = new mongoose.Schema(
       required: [true, 'paidBy is required.'],
       trim: true,
     },
-    // Preserved optional field for Week 1/Week 3 custom participant splits.
+    // Optional field for custom participant splits within the group.
     splitAmong: {
       type: [String],
       default: undefined,

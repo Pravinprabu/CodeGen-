@@ -1,65 +1,86 @@
 import { useState } from 'react';
-import { MAX_PEOPLE, MIN_PEOPLE, THEMES } from '../utils/splitLogic';
+import { MAX_PEOPLE, MIN_PEOPLE, THEMES, validatePersonName } from '../utils/splitLogic';
 
 export default function GroupSetup({
-  people,
-  expenses,
-  themeId,
-  groupTitle,
+  group,
   isBusy,
-  onChangeTheme,
-  onChangeTitle,
-  onAddPerson,
-  onRemovePerson,
+  onUpdateGroup,
 }) {
-  const [nameInput, setNameInput] = useState('');
-  const [errorState, setErrorState] = useState({
-    message: '',
-    people,
-    expenses,
-  });
+  const members = group.members ?? [];
+  const [groupTitle, setGroupTitle] = useState(group.name ?? '');
+  const [prevGroupId, setPrevGroupId] = useState(group._id);
+  const [prevGroupName, setPrevGroupName] = useState(group.name);
+  const [memberInput, setMemberInput] = useState('');
+  const [error, setError] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
 
-  // Automatically clear stale errors whenever people or expenses change.
-  const error =
-    errorState.people === people && errorState.expenses === expenses
-      ? errorState.message
-      : '';
-  const setError = (message) =>
-    setErrorState({ message, people, expenses });
+  if (prevGroupId !== group._id || prevGroupName !== group.name) {
+    setPrevGroupId(group._id);
+    setPrevGroupName(group.name);
+    setGroupTitle(group.name ?? '');
+  }
 
-  const handleSubmit = async (event) => {
+  const isAtMax = members.length >= MAX_PEOPLE;
+
+  const handleRenameSubmit = async (event) => {
     event.preventDefault();
-    const result = await onAddPerson(nameInput);
-    if (!result.ok) {
-      setError(result.error);
+    const trimmed = groupTitle.trim();
+    if (!trimmed) {
+      setError('Group name cannot be empty.');
       return;
     }
-    setNameInput('');
-    setError('');
-  };
+    if (trimmed === group.name) return;
 
-  const handleRemove = async (person) => {
-    const result = await onRemovePerson(person);
-    if (!result.ok) {
-      setError(result.error);
+    setError('');
+    setStatusMsg('');
+    const result = await onUpdateGroup({ name: trimmed });
+    if (!result?.ok) {
+      setError(result?.error || 'Could not rename group.');
       return;
     }
-    setError('');
+    setStatusMsg('Group renamed.');
   };
 
-  const isAtMax = people.length >= MAX_PEOPLE;
+  const handleThemeChange = async (themeId) => {
+    if (themeId === group.theme) return;
+    setError('');
+    setStatusMsg('');
+    const result = await onUpdateGroup({ theme: themeId });
+    if (!result?.ok) {
+      setError(result?.error || 'Could not update theme.');
+    }
+  };
+
+  const handleAddMember = async (event) => {
+    event.preventDefault();
+    const check = validatePersonName(memberInput, members);
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+
+    setError('');
+    setStatusMsg('');
+    const result = await onUpdateGroup({ members: [...members, check.name] });
+    if (!result?.ok) {
+      setError(result?.error || 'Could not add member.');
+      return;
+    }
+    setMemberInput('');
+    setStatusMsg(`Added ${check.name} to the group.`);
+  };
 
   return (
     <section className="card" aria-labelledby="group-setup-heading">
       <div className="card-header">
         <div>
-          <h2 id="group-setup-heading">Group Setup</h2>
+          <h2 id="group-setup-heading">Group Members</h2>
           <p className="card-subtitle">
-            Choose a theme and add {MIN_PEOPLE} to {MAX_PEOPLE} people (including you)
+            Rename group, switch theme, or add up to {MAX_PEOPLE} members
           </p>
         </div>
         <span className="pill pill-neutral">
-          {people.length} / {MAX_PEOPLE} people
+          {members.length} / {MAX_PEOPLE} people
         </span>
       </div>
 
@@ -68,73 +89,67 @@ export default function GroupSetup({
           <button
             key={theme.id}
             type="button"
-            className={`theme-chip ${themeId === theme.id ? 'is-active' : ''}`}
-            onClick={() => onChangeTheme(theme.id)}
+            disabled={isBusy}
+            className={`theme-chip ${group.theme === theme.id ? 'is-active' : ''}`}
+            onClick={() => handleThemeChange(theme.id)}
           >
             {theme.label}
           </button>
         ))}
       </div>
 
-      <div className="field">
+      <form className="field" onSubmit={handleRenameSubmit} noValidate>
         <label htmlFor="group-title-input">Group name</label>
-        <input
-          id="group-title-input"
-          type="text"
-          value={groupTitle}
-          maxLength={40}
-          placeholder={THEMES[themeId]?.defaultTitle ?? 'Weekend Trip'}
-          onChange={(e) => onChangeTitle(e.target.value)}
-        />
+        <div className="inline-add-form">
+          <input
+            id="group-title-input"
+            type="text"
+            value={groupTitle}
+            maxLength={40}
+            disabled={isBusy}
+            placeholder={THEMES[group.theme]?.defaultTitle ?? 'Weekend Trip'}
+            onChange={(e) => {
+              setGroupTitle(e.target.value);
+              if (error) setError('');
+              if (statusMsg) setStatusMsg('');
+            }}
+          />
+          <button
+            type="submit"
+            className="btn btn-ghost btn-rename"
+            disabled={isBusy || groupTitle.trim() === group.name || !groupTitle.trim()}
+          >
+            Rename
+          </button>
+        </div>
+      </form>
+
+      <div className="members-list" aria-label="Group members">
+        {members.map((person) => (
+          <span key={person} className="member-chip">
+            <span className="member-avatar" aria-hidden="true">
+              {person.charAt(0).toUpperCase()}
+            </span>
+            <span className="member-name">{person}</span>
+          </span>
+        ))}
       </div>
 
-      {people.length === 0 ? (
-        <p className="card-hint">
-          No people added yet. Add friends (and yourself, e.g. Me) below.
-        </p>
-      ) : (
-        <div className="members-list" aria-label="Group members">
-          {people.map((person) => (
-            <span key={person._id} className="member-chip">
-              <span className="member-avatar" aria-hidden="true">
-                {person.name.charAt(0).toUpperCase()}
-              </span>
-              <span className="member-name">{person.name}</span>
-              <button
-                type="button"
-                className="member-remove"
-                disabled={isBusy}
-                onClick={() => handleRemove(person)}
-                aria-label={`Remove ${person.name}`}
-                title={`Remove ${person.name} (also deletes their expenses)`}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-
-      {people.length === 1 && (
-        <p className="card-hint">
-          Add at least {MIN_PEOPLE} people to split expenses equally.
-        </p>
-      )}
-
-      <form className="inline-add-form" onSubmit={handleSubmit} noValidate>
+      <form className="inline-add-form" onSubmit={handleAddMember} noValidate>
         <input
           type="text"
-          value={nameInput}
+          value={memberInput}
           disabled={isAtMax || isBusy}
           placeholder={
             isAtMax
-              ? `Maximum ${MAX_PEOPLE} people reached`
-              : 'Add person name (e.g. Me, Neha)'
+              ? `Maximum ${MAX_PEOPLE} members reached`
+              : `Add member (${MIN_PEOPLE}–${MAX_PEOPLE} total)`
           }
-          aria-label="Person name"
+          aria-label="Add member name"
           onChange={(e) => {
-            setNameInput(e.target.value);
+            setMemberInput(e.target.value);
             if (error) setError('');
+            if (statusMsg) setStatusMsg('');
           }}
         />
         <button
@@ -146,6 +161,11 @@ export default function GroupSetup({
         </button>
       </form>
 
+      {statusMsg && (
+        <p className="form-success" role="status">
+          {statusMsg}
+        </p>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}

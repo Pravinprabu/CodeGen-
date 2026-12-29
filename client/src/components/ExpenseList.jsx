@@ -61,7 +61,7 @@ export default function ExpenseList({
         <div className="empty-state">
           <p>
             Add your first expense above, or click <strong>Load Demo</strong>{' '}
-            to seed the Aman, Riya &amp; Karan example into MongoDB.
+            to add sample Dinner (₹900) &amp; Snacks (₹300) expenses to this group.
           </p>
         </div>
       ) : (

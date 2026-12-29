@@ -1,153 +1,176 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  addExpense as apiAddExpense,
-  addPerson as apiAddPerson,
-  deleteExpense as apiDeleteExpense,
-  deletePerson as apiDeletePerson,
-  getExpenses as apiGetExpenses,
-  getPeople as apiGetPeople,
-  updateExpense as apiUpdateExpense,
+  addGroupExpense,
+  clearToken,
+  createGroup as apiCreateGroup,
+  deleteGroup as apiDeleteGroup,
+  deleteGroupExpense,
+  getGroupExpenses,
+  getGroups,
+  getMe,
+  getToken,
+  loginUser,
+  registerUser,
+  setToken,
+  setUnauthorizedHandler,
+  updateGroup as apiUpdateGroup,
+  updateGroupExpense,
 } from './api/spliteasyApi';
+import AuthScreen from './components/AuthScreen';
 import BalanceView from './components/BalanceView';
 import ExpenseForm from './components/ExpenseForm';
 import ExpenseList from './components/ExpenseList';
 import GroupSetup from './components/GroupSetup';
+import GroupsDashboard from './components/GroupsDashboard';
 import TotalsSummary from './components/TotalsSummary';
-import {
-  DEFAULT_PEOPLE,
-  SAMPLE_EXPENSES,
-  THEMES,
-  calculateSplitSummary,
-  validatePersonName,
-} from './utils/splitLogic';
-
-const UI_PREFS_KEY = 'spliteasy_ui_prefs_v1';
-
-function loadUiPrefs() {
-  const fallback = {
-    themeId: 'trip',
-    groupTitle: THEMES.trip.defaultTitle,
-  };
-  try {
-    const raw = window.localStorage.getItem(UI_PREFS_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    const themeId =
-      typeof parsed?.themeId === 'string' && Object.hasOwn(THEMES, parsed.themeId)
-        ? parsed.themeId
-        : fallback.themeId;
-    const groupTitle =
-      typeof parsed?.groupTitle === 'string' && parsed.groupTitle.trim()
-        ? parsed.groupTitle
-        : THEMES[themeId].defaultTitle;
-    return { themeId, groupTitle };
-  } catch {
-    return fallback;
-  }
-}
+import { SAMPLE_EXPENSES, THEMES, calculateSplitSummary } from './utils/splitLogic';
 
 function sortExpensesNewestFirst(list) {
   return [...list].sort((a, b) => {
-    const dateDiff = new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime();
+    const dateDiff =
+      new Date(b.date || b.createdAt || 0).getTime() -
+      new Date(a.date || a.createdAt || 0).getTime();
     if (dateDiff !== 0) return dateDiff;
     return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
   });
 }
 
 export default function App() {
-  const [initialPrefs] = useState(loadUiPrefs);
-  const [themeId, setThemeId] = useState(initialPrefs.themeId);
-  const [groupTitle, setGroupTitle] = useState(initialPrefs.groupTitle);
-  const [people, setPeople] = useState([]);
+  const [user, setUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(() => Boolean(getToken()));
+  const [authNotice, setAuthNotice] = useState('');
+
+  const [groups, setGroups] = useState([]);
+  const [activeGroupId, setActiveGroupId] = useState(null);
   const [expenses, setExpenses] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isBusy, setIsBusy] = useState(false);
-  const [apiError, setApiError] = useState('');
   const [editingExpense, setEditingExpense] = useState(null);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        UI_PREFS_KEY,
-        JSON.stringify({ themeId, groupTitle }),
-      );
-    } catch {
-      // Ignore storage quota or private-browsing errors cleanly.
-    }
-  }, [themeId, groupTitle]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
+  const [apiError, setApiError] = useState('');
 
-  const loadDataFromServer = useCallback(async () => {
-    setIsLoading(true);
+  const handleLogout = useCallback((notice = '') => {
+    clearToken();
+    setUser(null);
+    setGroups([]);
+    setActiveGroupId(null);
+    setExpenses([]);
+    setEditingExpense(null);
     setApiError('');
-    try {
-      const [fetchedPeople, fetchedExpenses] = await Promise.all([
-        apiGetPeople(),
-        apiGetExpenses(),
-      ]);
-      setPeople(Array.isArray(fetchedPeople) ? fetchedPeople : []);
-      setExpenses(
-        sortExpensesNewestFirst(Array.isArray(fetchedExpenses) ? fetchedExpenses : []),
-      );
-    } catch (err) {
-      setApiError(err.message || 'Unable to load data from server.');
-    } finally {
-      setIsLoading(false);
-    }
+    setAuthNotice(notice);
   }, []);
 
+  // Automatically log out whenever any protected API request returns 401.
   useEffect(() => {
+    setUnauthorizedHandler((msg) => {
+      handleLogout(msg || 'Your session expired. Please log in again.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [handleLogout]);
+
+  // Restore session on page refresh if a token is saved.
+  useEffect(() => {
+    if (!getToken()) return;
     let cancelled = false;
 
-    async function fetchInitial() {
+    async function restoreSession() {
       try {
-        const [fetchedPeople, fetchedExpenses] = await Promise.all([
-          apiGetPeople(),
-          apiGetExpenses(),
-        ]);
+        const [{ user: me }, userGroups] = await Promise.all([getMe(), getGroups()]);
         if (cancelled) return;
-        setPeople(Array.isArray(fetchedPeople) ? fetchedPeople : []);
-        setExpenses(
-          sortExpensesNewestFirst(Array.isArray(fetchedExpenses) ? fetchedExpenses : []),
-        );
+        setUser(me);
+        setGroups(Array.isArray(userGroups) ? userGroups : []);
       } catch (err) {
-        if (!cancelled) {
-          setApiError(err.message || 'Unable to load data from server.');
+        if (!cancelled && err.status !== 401) {
+          setApiError(err.message || 'Unable to reach the server.');
         }
       } finally {
         if (!cancelled) {
-          setIsLoading(false);
+          setAuthChecking(false);
         }
       }
     }
 
-    fetchInitial();
+    restoreSession();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const peopleNames = people.map((person) => person.name);
-  const summary = calculateSplitSummary(peopleNames, expenses);
-  const activeTheme = THEMES[themeId] ?? THEMES.trip;
+  const refreshGroups = useCallback(async () => {
+    const userGroups = await getGroups();
+    const list = Array.isArray(userGroups) ? userGroups : [];
+    setGroups(list);
+    return list;
+  }, []);
 
-  const handleChangeTheme = (nextThemeId) => {
-    const prevDefault = THEMES[themeId]?.defaultTitle;
-    const nextDefault = THEMES[nextThemeId]?.defaultTitle ?? 'Weekend Trip';
-    setThemeId(nextThemeId);
-    if (!groupTitle.trim() || groupTitle === prevDefault) {
-      setGroupTitle(nextDefault);
+  const openGroup = useCallback(async (group) => {
+    setActiveGroupId(group._id);
+    setEditingExpense(null);
+    setApiError('');
+    setIsLoading(true);
+    try {
+      const groupExpenses = await getGroupExpenses(group._id);
+      setExpenses(sortExpensesNewestFirst(Array.isArray(groupExpenses) ? groupExpenses : []));
+    } catch (err) {
+      setApiError(err.message || 'Unable to load group expenses.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const handleBackToGroups = async () => {
+    setActiveGroupId(null);
+    setExpenses([]);
+    setEditingExpense(null);
+    setApiError('');
+    try {
+      await refreshGroups();
+    } catch (err) {
+      setApiError(err.message || 'Unable to refresh groups.');
     }
   };
 
-  const handleAddPerson = async (rawName) => {
-    const validation = validatePersonName(rawName, peopleNames);
-    if (!validation.ok) return validation;
+  const handleAuthSuccess = async ({ token, user: authUser }) => {
+    setToken(token);
+    setUser(authUser);
+    setAuthNotice('');
+    setApiError('');
+    setIsLoading(true);
+    try {
+      await refreshGroups();
+    } catch (err) {
+      setApiError(err.message || 'Unable to load your groups.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
+  const handleRegister = async (payload) => {
+    try {
+      const data = await registerUser(payload);
+      await handleAuthSuccess(data);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  };
+
+  const handleLogin = async (payload) => {
+    try {
+      const data = await loginUser(payload);
+      await handleAuthSuccess(data);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  };
+
+  const handleCreateGroup = async (payload) => {
     setIsBusy(true);
     setApiError('');
     try {
-      const created = await apiAddPerson(validation.name);
-      setPeople((prev) => [...prev, created]);
+      const created = await apiCreateGroup(payload);
+      setGroups((prev) => [created, ...prev]);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };
@@ -156,46 +179,55 @@ export default function App() {
     }
   };
 
-  const handleRemovePerson = async (person) => {
-    const paidCount = expenses.filter((exp) => exp.paidBy === person.name).length;
-    if (paidCount > 0) {
-      const confirmed = window.confirm(
-        `Remove ${person.name} and their ${paidCount} ${paidCount === 1 ? 'expense' : 'expenses'}? This will delete them from MongoDB.`,
-      );
-      if (!confirmed) {
-        return { ok: true };
-      }
-    }
-
+  const handleUpdateGroup = async (payload) => {
+    if (!activeGroupId) return { ok: false, error: 'No group selected.' };
     setIsBusy(true);
     setApiError('');
     try {
-      await apiDeletePerson(person._id);
-      const [refreshedPeople, refreshedExpenses] = await Promise.all([
-        apiGetPeople(),
-        apiGetExpenses(),
-      ]);
-      setPeople(Array.isArray(refreshedPeople) ? refreshedPeople : []);
-      const nextExpenses = sortExpensesNewestFirst(
-        Array.isArray(refreshedExpenses) ? refreshedExpenses : [],
-      );
-      setExpenses(nextExpenses);
-      setEditingExpense((curr) =>
-        curr && nextExpenses.some((exp) => exp._id === curr._id) ? curr : null,
+      const updated = await apiUpdateGroup(activeGroupId, payload);
+      setGroups((prev) =>
+        prev.map((g) => (g._id === updated._id ? { ...g, ...updated } : g)),
       );
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleDeleteGroup = async (group) => {
+    const count = group.expenseCount ?? 0;
+    const confirmed = window.confirm(
+      count > 0
+        ? `Delete "${group.name}" and its ${count} ${count === 1 ? 'expense' : 'expenses'}? This cannot be undone.`
+        : `Delete "${group.name}"?`,
+    );
+    if (!confirmed) return;
+
+    setIsBusy(true);
+    setApiError('');
+    try {
+      await apiDeleteGroup(group._id);
+      setGroups((prev) => prev.filter((g) => g._id !== group._id));
+      if (activeGroupId === group._id) {
+        setActiveGroupId(null);
+        setExpenses([]);
+        setEditingExpense(null);
+      }
+    } catch (err) {
+      setApiError(err.message);
     } finally {
       setIsBusy(false);
     }
   };
 
   const handleAddExpense = async (expenseInput) => {
+    if (!activeGroupId) return { ok: false, error: 'No group selected.' };
     setIsBusy(true);
     setApiError('');
     try {
-      const created = await apiAddExpense(expenseInput);
+      const created = await addGroupExpense(activeGroupId, expenseInput);
       setExpenses((prev) => sortExpensesNewestFirst([created, ...prev]));
       return { ok: true };
     } catch (err) {
@@ -206,10 +238,11 @@ export default function App() {
   };
 
   const handleUpdateExpense = async (expenseId, expenseInput) => {
+    if (!activeGroupId) return { ok: false, error: 'No group selected.' };
     setIsBusy(true);
     setApiError('');
     try {
-      const updated = await apiUpdateExpense(expenseId, expenseInput);
+      const updated = await updateGroupExpense(activeGroupId, expenseId, expenseInput);
       setExpenses((prev) =>
         sortExpensesNewestFirst(
           prev.map((exp) => (exp._id === updated._id ? updated : exp)),
@@ -225,10 +258,11 @@ export default function App() {
   };
 
   const handleDeleteExpense = async (expenseId) => {
+    if (!activeGroupId) return;
     setIsBusy(true);
     setApiError('');
     try {
-      await apiDeleteExpense(expenseId);
+      await deleteGroupExpense(activeGroupId, expenseId);
       setExpenses((prev) => prev.filter((exp) => exp._id !== expenseId));
       setEditingExpense((curr) => (curr?._id === expenseId ? null : curr));
     } catch (err) {
@@ -240,14 +274,21 @@ export default function App() {
 
   const handleStartEdit = (expense) => {
     setEditingExpense(expense);
-    const formEl = document.getElementById('expense-form-section');
-    formEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document
+      .getElementById('expense-form-section')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const activeGroup = groups.find((g) => g._id === activeGroupId) ?? null;
+  const activeMembers = activeGroup?.members ?? [];
+  const activeTheme = THEMES[activeGroup?.theme] ?? THEMES.trip;
+  const summary = calculateSplitSummary(activeMembers, expenses);
+
   const handleLoadSample = async () => {
+    if (!activeGroup) return;
     if (expenses.length > 0) {
       const confirmed = window.confirm(
-        'Load Demo will add Aman, Riya, Karan (if missing) and sample Dinner & Snacks expenses to the database. Continue?',
+        'Load Demo will add sample Dinner (₹900) and Snacks (₹300) expenses to this group. Continue?',
       );
       if (!confirmed) return;
     }
@@ -255,35 +296,29 @@ export default function App() {
     setIsBusy(true);
     setApiError('');
     try {
-      const existingLower = new Set(peopleNames.map((n) => n.toLowerCase()));
-      for (const name of DEFAULT_PEOPLE) {
-        if (!existingLower.has(name.toLowerCase())) {
-          await apiAddPerson(name);
-          existingLower.add(name.toLowerCase());
-        }
-      }
-
+      const firstMember = activeMembers[0];
+      const secondMember = activeMembers[1] ?? firstMember;
       const today = new Date();
+
       for (let i = 0; i < SAMPLE_EXPENSES.length; i += 1) {
         const sample = SAMPLE_EXPENSES[i];
-        const sampleDate = new Date(today.getTime() - (SAMPLE_EXPENSES.length - 1 - i) * 86400000);
-        await apiAddExpense({
+        const payer =
+          activeMembers.find((m) => m.toLowerCase() === sample.paidBy.toLowerCase()) ??
+          (i === 0 ? firstMember : secondMember);
+        const sampleDate = new Date(
+          today.getTime() - (SAMPLE_EXPENSES.length - 1 - i) * 86400000,
+        );
+        await addGroupExpense(activeGroup._id, {
           description: sample.description,
           amount: sample.amount,
-          paidBy: sample.paidBy,
-          splitAmong: sample.splitAmong,
+          paidBy: payer,
+          splitAmong: activeMembers,
           date: sampleDate.toISOString(),
         });
       }
 
-      const [refreshedPeople, refreshedExpenses] = await Promise.all([
-        apiGetPeople(),
-        apiGetExpenses(),
-      ]);
-      setPeople(Array.isArray(refreshedPeople) ? refreshedPeople : []);
-      setExpenses(
-        sortExpensesNewestFirst(Array.isArray(refreshedExpenses) ? refreshedExpenses : []),
-      );
+      const refreshed = await getGroupExpenses(activeGroup._id);
+      setExpenses(sortExpensesNewestFirst(Array.isArray(refreshed) ? refreshed : []));
     } catch (err) {
       setApiError(err.message);
     } finally {
@@ -292,41 +327,84 @@ export default function App() {
   };
 
   const handleClearExpenses = async () => {
+    if (!activeGroup) return;
     const confirmed = window.confirm(
-      `Delete all ${expenses.length} ${expenses.length === 1 ? 'expense' : 'expenses'} from the database?`,
+      `Delete all ${expenses.length} ${expenses.length === 1 ? 'expense' : 'expenses'} in "${activeGroup.name}"?`,
     );
     if (!confirmed) return;
 
     setIsBusy(true);
     setApiError('');
     try {
-      await Promise.all(expenses.map((exp) => apiDeleteExpense(exp._id)));
+      await Promise.all(
+        expenses.map((exp) => deleteGroupExpense(activeGroup._id, exp._id)),
+      );
       setExpenses([]);
       setEditingExpense(null);
     } catch (err) {
       setApiError(err.message);
-      await loadDataFromServer();
+      const refreshed = await getGroupExpenses(activeGroup._id);
+      setExpenses(sortExpensesNewestFirst(Array.isArray(refreshed) ? refreshed : []));
     } finally {
       setIsBusy(false);
+    }
+  };
+
+  const handleRetry = () => {
+    if (!user) {
+      setApiError('');
+      return;
+    }
+    if (activeGroup) {
+      openGroup(activeGroup);
+    } else {
+      setIsLoading(true);
+      setApiError('');
+      refreshGroups()
+        .catch((err) => setApiError(err.message))
+        .finally(() => setIsLoading(false));
     }
   };
 
   return (
     <div className="app-shell">
       <header className="app-header">
-        <div className="header-brand">
-          <div className="brand-mark" aria-hidden="true">
-            ₹
-          </div>
-          <div>
-            <div className="brand-title-row">
-              <h1>SplitEasy</h1>
-              <span className="theme-badge">{activeTheme.badge}</span>
+        <div className="header-inner">
+          <div className="header-brand">
+            <div className="brand-mark" aria-hidden="true">
+              ₹
             </div>
-            <p className="brand-subtitle">
-              {groupTitle.trim() || activeTheme.defaultTitle} · Saved to MongoDB
-            </p>
+            <div>
+              <div className="brand-title-row">
+                <h1>SplitEasy</h1>
+                {activeGroup && (
+                  <span className="theme-badge">{activeTheme.badge}</span>
+                )}
+              </div>
+              <p className="brand-subtitle">
+                {activeGroup
+                  ? `${activeGroup.name} · Private Group`
+                  : user
+                    ? 'Private Groups & Shared Expenses'
+                    : 'Secure Multi-User Expense Splitter'}
+              </p>
+            </div>
           </div>
+
+          {user && (
+            <div className="header-user">
+              <span className="user-pill" title={user.email}>
+                {user.name}
+              </span>
+              <button
+                type="button"
+                className="btn-logout"
+                onClick={() => handleLogout('You have been logged out.')}
+              >
+                Logout
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -337,7 +415,7 @@ export default function App() {
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={loadDataFromServer}
+              onClick={handleRetry}
               disabled={isLoading || isBusy}
             >
               Retry
@@ -345,37 +423,66 @@ export default function App() {
           </div>
         )}
 
-        {isLoading ? (
+        {authChecking ? (
           <section className="card loading-card" aria-live="polite">
             <div className="loading-spinner" aria-hidden="true" />
-            <p>Loading people and expenses from server...</p>
+            <p>Checking your session...</p>
           </section>
+        ) : !user ? (
+          <AuthScreen
+            notice={authNotice}
+            onLogin={handleLogin}
+            onRegister={handleRegister}
+          />
+        ) : isLoading ? (
+          <section className="card loading-card" aria-live="polite">
+            <div className="loading-spinner" aria-hidden="true" />
+            <p>
+              {activeGroup
+                ? `Loading "${activeGroup.name}" expenses...`
+                : 'Loading your groups...'}
+            </p>
+          </section>
+        ) : !activeGroup ? (
+          <GroupsDashboard
+            user={user}
+            groups={groups}
+            isBusy={isBusy}
+            onCreateGroup={handleCreateGroup}
+            onOpenGroup={openGroup}
+            onDeleteGroup={handleDeleteGroup}
+          />
         ) : (
           <>
+            <div className="back-bar">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={handleBackToGroups}
+                disabled={isBusy}
+              >
+                ← Back to Groups
+              </button>
+            </div>
+
             <TotalsSummary
               totalSpent={summary.totalSpent}
               equalShare={summary.equalShare}
-              peopleCount={people.length}
+              peopleCount={activeMembers.length}
               hasCustomSplits={summary.hasCustomSplits}
             />
 
             <div className="workspace-grid">
               <div className="left-column">
                 <GroupSetup
-                  people={people}
-                  expenses={expenses}
-                  themeId={themeId}
-                  groupTitle={groupTitle}
+                  group={activeGroup}
                   isBusy={isBusy}
-                  onChangeTheme={handleChangeTheme}
-                  onChangeTitle={setGroupTitle}
-                  onAddPerson={handleAddPerson}
-                  onRemovePerson={handleRemovePerson}
+                  onUpdateGroup={handleUpdateGroup}
                 />
 
                 <ExpenseForm
-                  people={peopleNames}
-                  themeId={themeId}
+                  people={activeMembers}
+                  themeId={activeGroup.theme}
                   isBusy={isBusy}
                   editingExpense={editingExpense}
                   onCancelEdit={() => setEditingExpense(null)}
@@ -385,7 +492,7 @@ export default function App() {
 
                 <ExpenseList
                   expenses={expenses}
-                  peopleCount={people.length}
+                  peopleCount={activeMembers.length}
                   isBusy={isBusy}
                   editingExpenseId={editingExpense?._id ?? null}
                   onEditExpense={handleStartEdit}
